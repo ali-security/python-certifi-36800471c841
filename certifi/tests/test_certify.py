@@ -23,6 +23,21 @@ GLOBALTRUST_2020_SHA256 = (
     "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a"
 )
 
+# emSign ECC Root CA - G3 removed from the bundle (CVE-2026-144304).
+EMSIGN_ECC_ROOT_CA_G3_SHA256 = (
+    "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b"
+)
+
+# Other eMudhra emSign roots that stay trusted.
+RETAINED_EMSIGN_ROOTS = {
+    "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367":
+        "emSign Root CA - G1",
+    "125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f":
+        "emSign Root CA - C1",
+    "bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3":
+        "emSign ECC Root CA - C3",
+}
+
 ISRG_ROOT_X1_SHA256 = (
     "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6"
 )
@@ -103,3 +118,32 @@ class TestCertifi(unittest.TestCase):
         content = certifi.contents()
         assert "GLOBALTRUST 2020" not in content
         assert "e-commerce monitoring GmbH" not in content
+
+    def test_emsign_ecc_root_ca_g3_not_in_bundle(self) -> None:
+        fingerprints = _bundle_sha256_fingerprints()
+        # Sanity check: fingerprinting works on a root that must stay trusted.
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        assert EMSIGN_ECC_ROOT_CA_G3_SHA256 not in fingerprints
+
+    def test_emsign_ecc_root_ca_g3_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        trusted_cas = context.get_ca_certs(binary_form=True)
+        assert trusted_cas
+        fingerprints = {
+            hashlib.sha256(der).hexdigest() for der in trusted_cas
+        }
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        assert EMSIGN_ECC_ROOT_CA_G3_SHA256 not in fingerprints
+
+    def test_emsign_ecc_root_ca_g3_not_in_bundle_text(self) -> None:
+        content = certifi.contents()
+        assert "emSign ECC Root CA - G3" not in content
+
+    def test_other_emsign_roots_still_in_bundle(self) -> None:
+        fingerprints = _bundle_sha256_fingerprints()
+        missing = sorted(
+            name
+            for fingerprint, name in RETAINED_EMSIGN_ROOTS.items()
+            if fingerprint not in fingerprints
+        )
+        assert missing == [], missing
