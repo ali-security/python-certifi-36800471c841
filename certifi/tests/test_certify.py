@@ -1,7 +1,36 @@
+import hashlib
 import os
+import re
+import ssl
 import unittest
 
 import certifi
+
+# e-Tugra root certificates distrusted by Mozilla after the e-Tugra
+# security incident (CVE-2023-37920), keyed by SHA-256 fingerprint.
+DISTRUSTED_E_TUGRA_ROOTS = {
+    "b0bfd52bb0d7d9bd92bf5d4dc13da255c02c542f378365ea893911f55e55f23c":
+        "E-Tugra Certification Authority",
+    "ef66b0b10a3cdb9f2e3648c76bd2af18ead2bfe6f117655e28c4060da1a3f4c2":
+        "E-Tugra Global Root CA RSA v3",
+    "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13":
+        "E-Tugra Global Root CA ECC v3",
+}
+
+ISRG_ROOT_X1_SHA256 = (
+    "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6"
+)
+
+_PEM_RE = re.compile(
+    r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
+)
+
+
+def _bundle_sha256_fingerprints():
+    return {
+        hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+        for pem in _PEM_RE.findall(certifi.contents())
+    }
 
 
 class TestCertifi(unittest.TestCase):
@@ -16,3 +45,34 @@ class TestCertifi(unittest.TestCase):
         assert os.path.exists(
             os.path.join(os.path.dirname(certifi.__file__), 'py.typed')
         )
+
+    def test_e_tugra_roots_not_in_bundle(self) -> None:
+        fingerprints = _bundle_sha256_fingerprints()
+        # Sanity check: fingerprinting works on a root that must stay trusted.
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        trusted = sorted(
+            name
+            for fingerprint, name in DISTRUSTED_E_TUGRA_ROOTS.items()
+            if fingerprint in fingerprints
+        )
+        assert trusted == [], trusted
+
+    def test_e_tugra_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        trusted_cas = context.get_ca_certs(binary_form=True)
+        assert trusted_cas
+        fingerprints = {
+            hashlib.sha256(der).hexdigest() for der in trusted_cas
+        }
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        trusted = sorted(
+            name
+            for fingerprint, name in DISTRUSTED_E_TUGRA_ROOTS.items()
+            if fingerprint in fingerprints
+        )
+        assert trusted == [], trusted
+
+    def test_e_tugra_not_in_bundle_text(self) -> None:
+        content = certifi.contents()
+        assert "E-Tugra" not in content
+        assert "E-Tu\\u011fra" not in content
