@@ -17,6 +17,12 @@ DISTRUSTED_E_TUGRA_ROOTS = {
         "E-Tugra Global Root CA ECC v3",
 }
 
+# GLOBALTRUST 2020 root removed by Mozilla after e-commerce monitoring GmbH
+# failed to address compliance concerns (CVE-2024-39689).
+GLOBALTRUST_2020_SHA256 = (
+    "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a"
+)
+
 ISRG_ROOT_X1_SHA256 = (
     "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6"
 )
@@ -76,3 +82,24 @@ class TestCertifi(unittest.TestCase):
         content = certifi.contents()
         assert "E-Tugra" not in content
         assert "E-Tu\\u011fra" not in content
+
+    def test_globaltrust_2020_not_in_bundle(self) -> None:
+        fingerprints = _bundle_sha256_fingerprints()
+        # Sanity check: fingerprinting works on a root that must stay trusted.
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        assert GLOBALTRUST_2020_SHA256 not in fingerprints
+
+    def test_globaltrust_2020_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        trusted_cas = context.get_ca_certs(binary_form=True)
+        assert trusted_cas
+        fingerprints = {
+            hashlib.sha256(der).hexdigest() for der in trusted_cas
+        }
+        assert ISRG_ROOT_X1_SHA256 in fingerprints
+        assert GLOBALTRUST_2020_SHA256 not in fingerprints
+
+    def test_globaltrust_2020_not_in_bundle_text(self) -> None:
+        content = certifi.contents()
+        assert "GLOBALTRUST 2020" not in content
+        assert "e-commerce monitoring GmbH" not in content
